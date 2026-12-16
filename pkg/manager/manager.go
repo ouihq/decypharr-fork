@@ -101,7 +101,7 @@ type Manager struct {
 	processingEntries *xsync.Map[string, struct{}]
 
 	// What a running post-download action is doing right now, keyed by InfoHash.
-	stages *xsync.Map[string, string]
+	stages sync.Map
 
 	// Set when restoreActiveDownloadJobs has resubmitted the persisted queue.
 	// Until then a Queued entry may still be waiting for its job.
@@ -194,7 +194,6 @@ func New() *Manager {
 		debridSpeedTestResults: xsync.NewMap[string, debridTypes.SpeedTestResult](),
 		activeStreams:          xsync.NewMap[string, *ActiveStream](),
 		processingEntries:      xsync.NewMap[string, struct{}](),
-		stages:                 xsync.NewMap[string, string](),
 		torrentSubmissions:     newTorrentSubmissionGate(torrentSubmissionDedupWindow),
 	}
 
@@ -670,7 +669,8 @@ func (m *Manager) StartTime() time.Time {
 // EntryStage reports the running post-download step of an entry, if any.
 func (m *Manager) EntryStage(infohash string) string {
 	stage, _ := m.stages.Load(infohash)
-	return stage
+	s, _ := stage.(string)
+	return s
 }
 
 func (m *Manager) GetEntryItem(torrentName string) (*storage.EntryItem, error) {

@@ -277,7 +277,7 @@ func (d *Downloader) processSymlink(ctx context.Context, entry *storage.Entry, m
 	files := entry.GetActiveFiles()
 	torrentSymlinkPath := entry.DownloadPath()
 	d.logger.Info().Str("mount_path", mountPath).Msgf("Creating symlinks for %d files in %s", len(files), torrentSymlinkPath)
-	stages := d.manager.stages
+	stages := &d.manager.stages
 	defer stages.Delete(entry.InfoHash)
 	stages.Store(entry.InfoHash, "Waiting for files on the mount")
 
@@ -609,47 +609,34 @@ func (d *Downloader) processTorrentDownload(ctx context.Context, entry *storage.
 		}
 	}
 
-	// Resolve download links before spawning goroutines
-	type downloadTask struct {
-		file *storage.File
-		link string
-	}
-	var tasks []downloadTask
-	for _, file := range files {
-		downloadLink, err := d.resolveLinkWithRetry(ctx, entry, file.Name)
-		if err != nil {
-			// Do not silently skip a file: proceeding would download a subset
-			// and then mark the entry complete while it is missing files
-			// (#315). Fail the whole batch so it is retried, not falsely
-			// completed.
-			return fmt.Errorf("resolve download link for %s: %w", file.Name, err)
-		}
-		tasks = append(tasks, downloadTask{file: file, link: downloadLink.DownloadLink})
-	}
-
-	// If no valid download links were obtained, return error instead of panic
-	if len(tasks) == 0 {
-		return fmt.Errorf("no valid download links available for %s", entry.Name)
+	if len(files) == 0 {
+		return fmt.Errorf("no files to download for %s", entry.Name)
 	}
 
 	maxWorkers := defaultFileDownloadWorkers
 	if d.manager.config != nil && d.manager.config.MaxActiveDownloads > 0 {
 		maxWorkers = d.manager.config.MaxActiveDownloads
 	}
-	p := pool.New().WithErrors().WithFirstError().WithMaxGoroutines(maxWorkers)
-	for _, task := range tasks {
-		p.Go(func() error {
+	p := pool.New().WithContext(ctx).WithCancelOnError().WithFirstError().WithMaxGoroutines(maxWorkers)
+	for _, file := range files {
+		p.Go(func(ctx context.Context) error {
+			// Resolved per worker so the first file starts without waiting for every link.
+			// A failed link still fails the whole batch, so a subset is never marked complete (#315).
+			link, err := d.resolveLinkWithRetry(ctx, entry, file.Name)
+			if err != nil {
+				return fmt.Errorf("resolve download link for %s: %w", file.Name, err)
+			}
 			if err := d.localDownloader(
 				ctx,
-				task.link,
-				filepath.Join(downloadedFolder, task.file.Name),
-				task.file.ByteRange,
+				link.DownloadLink,
+				filepath.Join(downloadedFolder, file.Name),
+				file.ByteRange,
 				progressCallback,
 			); err != nil {
-				d.logger.Error().Msgf("Failed to download %s: %v", task.file.Name, err)
+				d.logger.Error().Msgf("Failed to download %s: %v", file.Name, err)
 				return err
 			}
-			d.logger.Info().Msgf("Downloaded %s", task.file.Name)
+			d.logger.Info().Msgf("Downloaded %s", file.Name)
 			return nil
 		})
 	}
@@ -862,6 +849,16 @@ func (d *Downloader) localDownloader(ctx context.Context, downloadURL, filename 
 }
 
 func (d *Downloader) localDownloadAttempt(ctx context.Context, downloadURL, filename string, byterange *[2]int64, progressCallback func(int64, int64)) error {
+	if byterange == nil {
+		report := func(completed, speed int64) {
+			if progressCallback != nil {
+				progressCallback(completed, speed)
+			}
+		}
+		if handled, err := d.segmentedDownload(ctx, downloadURL, filename, report); handled {
+			return err
+		}
+	}
 	startTime := time.Now()
 	requestedRange := "full"
 	req, err := grab.NewRequest(filename, downloadURL)
