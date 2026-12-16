@@ -49,8 +49,9 @@ type Entry struct {
 	Bytes            int64           `msgpack:"bytes" json:"bytes"`                         // Actual bytes (debrid uses this)
 	Magnet           string          `msgpack:"magnet,omitempty" json:"magnet,omitempty"`   // Magnet link
 
-	IsDownloading  bool  `msgpack:"is_downloading,omitempty" json:"is_downloading,omitempty"`   // Whether currently downloading(this is for local download)
-	SizeDownloaded int64 `msgpack:"size_downloaded,omitempty" json:"size_downloaded,omitempty"` // Actual downloaded bytes
+	IsDownloading  bool   `msgpack:"is_downloading,omitempty" json:"is_downloading,omitempty"`   // Whether currently downloading(this is for local download)
+	SizeDownloaded int64  `msgpack:"size_downloaded,omitempty" json:"size_downloaded,omitempty"` // Actual downloaded bytes
+	Stage          string `msgpack:"-" json:"stage,omitempty"`                                   // Current post-download step, filled in by the API only
 
 	// Multi-Provider ProviderEntry Strategy
 	ActiveProvider string                    `msgpack:"active_provider" json:"active_provider"` // Current active debrid

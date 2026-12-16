@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"cmp"
 	"fmt"
 	"net/http"
@@ -425,6 +426,61 @@ func (s *Server) handleUsenetDownload(w http.ResponseWriter, r *http.Request, en
 	if err != nil && !customerror.IsSilentError(err) {
 		s.logger.Error().Err(err).Msg("Download failed")
 		// Can't send HTTP error after headers are sent
+	}
+}
+
+// handleDownloadZip streams library files as one zip. ?files= picks files
+// (repeatable); none means the whole item. Files are stored, not compressed,
+// since media doesn't shrink and it keeps the server cheap.
+func (s *Server) handleDownloadZip(w http.ResponseWriter, r *http.Request) {
+	itemName := utils.PathUnescape(chi.URLParam(r, "torrent"))
+	item, err := s.manager.GetEntryItem(itemName)
+	if err != nil {
+		http.Error(w, "Item not found", http.StatusNotFound)
+		return
+	}
+
+	names := r.URL.Query()["files"]
+	if len(names) == 0 {
+		for name, f := range item.Files {
+			if !f.Deleted {
+				names = append(names, name)
+			}
+		}
+		sort.Strings(names)
+	}
+	files := make([]*storage.File, 0, len(names))
+	for _, name := range names {
+		f, err := item.GetFile(name)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("File %s not found", name), http.StatusNotFound)
+			return
+		}
+		files = append(files, f)
+	}
+	if len(files) == 0 {
+		http.Error(w, "Nothing to download", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", itemName+".zip"))
+	zw := zip.NewWriter(w)
+	for _, f := range files {
+		fw, err := zw.CreateHeader(&zip.FileHeader{Name: itemName + "/" + filepath.Base(f.Name), Method: zip.Store})
+		if err == nil {
+			err = s.manager.WriteFile(r.Context(), f, fw)
+		}
+		if err != nil {
+			// Headers are already sent; dropping the stream leaves the browser with a failed download.
+			if !customerror.IsSilentError(err) {
+				s.logger.Error().Err(err).Str("item", itemName).Str("file", f.Name).Msg("Zip download failed")
+			}
+			return
+		}
+	}
+	if err := zw.Close(); err != nil {
+		s.logger.Error().Err(err).Str("item", itemName).Msg("Zip download failed")
 	}
 }
 

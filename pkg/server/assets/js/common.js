@@ -602,13 +602,13 @@ class DecypharrUtils {
     // Buttons for an item in the device queue; onAction is a JS expression taking (key, action).
     deviceQueueButtons(item, onAction) {
         const btn = (action, icon, title) =>
-            `<button class="btn btn-ghost btn-xs" title="${title}" aria-label="${title}" onclick="${onAction}('${item.key}', '${action}')"><i class="bi ${icon}" aria-hidden="true"></i></button>`;
-        return [
+            `<button class="btn btn-ghost btn-sm btn-square join-item" title="${title}" aria-label="${title}" onclick="${onAction}('${item.key}', '${action}')"><i class="bi ${icon} text-base" aria-hidden="true"></i></button>`;
+        return '<div class="join rounded-field bg-base-200">' + [
             item.status === 'paused' ? btn('resume', 'bi-play-fill', 'Resume') : btn('pause', 'bi-pause-fill', 'Pause'),
             btn('top', 'bi-chevron-double-up', 'Move to top'),
             btn('up', 'bi-chevron-up', 'Move up'),
             btn('down', 'bi-chevron-down', 'Move down')
-        ].join('');
+        ].join('') + '</div>';
     }
 
     // Utility methods

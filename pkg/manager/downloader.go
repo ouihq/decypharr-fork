@@ -277,6 +277,9 @@ func (d *Downloader) processSymlink(ctx context.Context, entry *storage.Entry, m
 	files := entry.GetActiveFiles()
 	torrentSymlinkPath := entry.DownloadPath()
 	d.logger.Info().Str("mount_path", mountPath).Msgf("Creating symlinks for %d files in %s", len(files), torrentSymlinkPath)
+	stages := d.manager.stages
+	defer stages.Delete(entry.InfoHash)
+	stages.Store(entry.InfoHash, "Waiting for files on the mount")
 
 	// Create symlink directory
 	err := os.MkdirAll(torrentSymlinkPath, os.ModePerm)
@@ -292,6 +295,7 @@ func (d *Downloader) processSymlink(ctx context.Context, entry *storage.Entry, m
 	entry.IsDownloading = true
 	_ = d.manager.queue.Update(entry)
 
+	stages.Store(entry.InfoHash, "Checking files are readable")
 	if err := d.waitForSymlinkFilesReady(ctx, filePaths, symlinkReadyTimeout); err != nil {
 		return err
 	}
@@ -306,6 +310,7 @@ func (d *Downloader) processSymlink(ctx context.Context, entry *storage.Entry, m
 			probeFiles = probeFiles[:MaxNZBPreCacheFiles]
 		}
 		d.logger.Debug().Int("files", len(probeFiles)).Msgf("Warming cache for %s", entry.Name)
+		stages.Store(entry.InfoHash, "Warming cache")
 		if err := d.manager.WarmFileCache(probeFiles); err != nil {
 			d.logger.Error().Msgf("Failed to warm cache: %s", err)
 		} else {

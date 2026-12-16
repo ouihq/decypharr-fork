@@ -194,11 +194,13 @@ class TorrentDashboard {
         }
     }
 
-    async loadTorrents() {
+    async loadTorrents(quiet = false) {
         try {
-            // Show loading state
-            this.refs.refreshBtn.disabled = true;
-            this.refs.paginationInfo.textContent = 'Loading torrents...';
+            // Show loading state, but not on the background refresh
+            if (!quiet) {
+                this.refs.refreshBtn.disabled = true;
+                this.refs.paginationInfo.textContent = 'Loading torrents...';
+            }
 
             // Build query parameters
             const params = new URLSearchParams({
@@ -238,7 +240,7 @@ class TorrentDashboard {
 
         } catch (error) {
             console.error('Error loading items:', error);
-            window.decypharrUtils.createToast(`Error loading items: ${error.message}`, 'error');
+            if (!quiet) window.decypharrUtils.createToast(`Error loading items: ${error.message}`, 'error');
         } finally {
             this.refs.refreshBtn.disabled = false;
         }
@@ -301,22 +303,23 @@ class TorrentDashboard {
                         </div>
                     </td>
                     <td>
-                        <span class="badge badge-ghost whitespace-nowrap">${this.formatSize(torrent.size)}</span>
+                        <span class="text-sm whitespace-nowrap">${this.formatSize(torrent.size)}</span>
                     </td>
                     <td>
                         ${this.renderProgressBar(torrent.progress)}
+                        ${this.renderTransferDetail(torrent)}
                     </td>
                     <td>
                         <span class="text-sm">${this.formatSpeed(torrent.speed ?? torrent.dlspeed)}</span>
                     </td>
                     <td>
-                        ${torrent.category ? `<span class="badge badge-sm badge-outline">${this.escapeHtml(torrent.category)}</span>` : '-'}
+                        ${torrent.category ? `<span class="badge badge-sm badge-soft">${this.escapeHtml(torrent.category)}</span>` : '-'}
                     </td>
                     <td>
                         ${this.renderProtocolBadge(torrent.protocol)}
                     </td>
                     <td>
-                        ${torrent.active_provider ? `<span class="badge badge-sm badge-primary">${this.escapeHtml(torrent.active_provider)}</span>` : '-'}
+                        ${torrent.active_provider ? `<span class="badge badge-sm badge-soft badge-primary">${this.escapeHtml(torrent.active_provider)}</span>` : '-'}
                     </td>
                     <td>
                         <span class="text-sm">${this.isOnDebrid(torrent) ? (torrent.seeders || 0) : '-'}</span>
@@ -325,30 +328,37 @@ class TorrentDashboard {
                         ${this.renderStateBadge(torrent)}
                     </td>
                     <td class="whitespace-nowrap">
+                        <div class="flex items-center gap-2">
                         ${this.state.deviceQueue?.has(torrent.info_hash) ? window.decypharrUtils.deviceQueueButtons(this.state.deviceQueue.get(torrent.info_hash), 'window.dashboard.deviceAction') : ''}
-                        <button class="btn btn-ghost btn-xs text-error"
+                        <button class="btn btn-ghost btn-sm btn-square text-error"
                                 title="Delete Torrent"
                                 onclick="window.dashboard.deleteTorrent('${torrent.info_hash}', '${this.escapeAttr(torrent.category || '')}', false);">
                             <i class="bi bi-trash"></i>
                         </button>
-                        <button class="btn btn-ghost btn-xs text-error"
+                        <button class="btn btn-ghost btn-sm btn-square text-error"
                                 title="Delete from Provider"
                                 onclick="window.dashboard.deleteTorrent('${torrent.info_hash}', '${this.escapeAttr(torrent.category || '')}', true);">
                             <i class="bi bi-cloud-slash"></i>
                         </button>
+                        </div>
                     </td>
                 </tr>
             `;
         }).join('');
     }
 
+    // Bytes and time left, so a big download visibly moves even below 0.1%.
+    renderTransferDetail(torrent) {
+        if (!torrent.is_downloading || !torrent.size_downloaded) return '';
+        const left = Math.max(torrent.size - torrent.size_downloaded, 0);
+        const eta = torrent.speed > 0 ? ` · ${window.decypharrUtils.formatDuration(Math.round(left / torrent.speed))} left` : '';
+        return `<div class="text-xs opacity-70 mt-1 whitespace-nowrap">${this.formatSize(torrent.size_downloaded)} / ${this.formatSize(torrent.size)}${eta}</div>`;
+    }
+
     renderProgressBar(progress) {
         // one decimal so big local downloads don't sit at 0% for hours
         const percent = Math.floor((progress || 0) * 1000) / 10;
-        let color = 'progress-info';
-        if (percent === 100) color = 'progress-success';
-        else if (percent < 25) color = 'progress-error';
-        else if (percent < 75) color = 'progress-warning';
+        const color = percent >= 100 ? "progress-success" : "progress-primary";
 
         return `
             <div class="flex items-center gap-2">
@@ -392,6 +402,11 @@ class TorrentDashboard {
         if (!input) return;
         input.value = match ? match[1].replace('.', ',') : (limit || '');
         document.getElementById('speedLimitUnit').value = match && match[2] ? match[2].toUpperCase() + 'B' : 'MB';
+        const status = document.getElementById("speedLimitStatus");
+        if (status) {
+            status.textContent = limit ? `Capped at ${input.value} ${document.getElementById("speedLimitUnit").value}/s` : "No speed cap";
+            status.classList.toggle("badge-warning", !!limit);
+        }
     }
 
     async deviceAction(key, action) {
@@ -403,18 +418,19 @@ class TorrentDashboard {
         const state = torrent.state;
         const queued = this.state.deviceQueue?.get(torrent.info_hash);
         if (queued?.status === 'paused') {
-            return '<span class="badge badge-warning badge-sm">Paused</span>';
+            return '<span class="badge badge-sm badge-soft badge-warning">Paused</span>';
         }
         if (queued?.status === 'waiting') {
-            return `<span class="badge badge-ghost badge-sm">Waiting for device (#${queued.position})</span>`;
+            return `<span class="badge badge-sm badge-soft badge-ghost">Waiting for device (#${queued.position})</span>`;
         }
         if (state === 'downloading') {
             if (torrent.is_downloading) {
-                const text = torrent.action === 'download' ? 'Downloading to device' : 'Linking to device';
-                return `<span class="badge badge-info badge-sm" title="Ready on ${this.escapeAttr(torrent.active_provider || 'debrid')}">${text}</span>`;
+                // stage says which step a symlink run is on; without one the run isn't active, e.g. a multi-season parent
+                const text = torrent.action === 'download' ? 'Downloading to device' : (torrent.stage || 'Preparing links');
+                return `<span class="badge badge-sm badge-soft badge-info" title="Ready on ${this.escapeAttr(torrent.active_provider || 'debrid')}">${text}</span>`;
             }
             if (this.isOnDebrid(torrent)) {
-                return `<span class="badge badge-warning badge-sm">On ${this.escapeHtml(torrent.active_provider || 'debrid')}</span>`;
+                return `<span class="badge badge-sm badge-soft badge-warning">On ${this.escapeHtml(torrent.active_provider || 'debrid')}</span>`;
             }
         }
 
@@ -427,7 +443,7 @@ class TorrentDashboard {
         };
 
         const s = stateMap[state] || {class: 'badge-ghost', text: state};
-        return `<span class="badge ${s.class} badge-sm">${s.text}</span>`;
+        return `<span class="badge badge-sm badge-soft ${s.class}">${s.text}</span>`;
     }
 
     renderProtocolBadge(protocol) {
@@ -441,7 +457,7 @@ class TorrentDashboard {
             icon: 'bi-question-circle',
             text: protocol || 'Unknown'
         };
-        return `<span class="badge ${p.class} badge-sm"><i class="${p.icon} mr-1"></i>${p.text}</span>`;
+        return `<span class="badge badge-sm badge-soft gap-1 ${p.class}"><i class="${p.icon}"></i>${p.text}</span>`;
     }
 
     renderPagination() {
@@ -565,8 +581,8 @@ class TorrentDashboard {
 
     startAutoRefresh() {
         setInterval(() => {
-            this.loadTorrents();
-        }, 10000); // Refresh every 10 seconds
+            if (!document.hidden) this.loadTorrents(true);
+        }, 3000);
     }
 
     // Utility methods

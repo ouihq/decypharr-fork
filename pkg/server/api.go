@@ -130,6 +130,7 @@ func (s *Server) handleGetTorrents(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range allTorrents {
 		t.Sanitize()
+		t.Stage = s.manager.EntryStage(t.InfoHash)
 	}
 
 	filteredTorrents := make([]*storage.Entry, 0)

@@ -608,8 +608,11 @@ class FileBrowser {
         const torrentName = pathParts[pathParts.length - 2];
         const file = pathParts[pathParts.length - 1];
 
-        const downloadUrl = `${window.urlBase}api/browse/download/${encodeURIComponent(torrentName)}/${encodeURIComponent(file)}`;
-        window.open(downloadUrl, '_blank');
+        // an <a download> click instead of window.open, so several files don't get popup-blocked
+        const link = document.createElement('a');
+        link.href = `${window.urlBase}api/browse/download/${encodeURIComponent(torrentName)}/${encodeURIComponent(file)}`;
+        link.download = file;
+        link.click();
     }
 
     async deleteTorrent(infoHash, name) {
@@ -783,14 +786,35 @@ class FileBrowser {
 
         const dialog = document.getElementById('copyDialog');
         const input = document.getElementById('copyFolderInput');
-        document.getElementById('copyDialogSummary').textContent =
-            `${entries.length} selected item(s) will be saved under the folder below, each in its own subfolder.`;
+        const browserRadio = document.getElementById('copyTargetBrowser');
+        dialog.querySelector('input[name="copyTarget"][value="server"]').checked = true;
+        document.getElementById('copyDialogSummary').textContent = `${entries.length} item(s) selected.`;
         document.getElementById('copyDialogConfirm').onclick = async () => {
             dialog.close();
+            if (browserRadio.checked) {
+                this.browserDownload(items);
+                return;
+            }
             await this.startCopy(input.value.trim(), [...items].map(([name, files]) => ({name, files})));
         };
         dialog.showModal();
         input.focus();
+    }
+
+    // One file goes as is, anything else as one zip per library item.
+    browserDownload(items) {
+        items.forEach((files, name) => {
+            const base = `${window.urlBase}api/browse`;
+            const link = document.createElement('a');
+            if (files.length === 1) {
+                link.href = `${base}/download/${encodeURIComponent(name)}/${encodeURIComponent(files[0])}`;
+            } else {
+                const query = files.map(f => 'files=' + encodeURIComponent(f)).join('&');
+                link.href = `${base}/zip/${encodeURIComponent(name)}` + (query ? '?' + query : '');
+            }
+            link.download = '';
+            link.click();
+        });
     }
 
     async startCopy(folder, items) {
@@ -841,7 +865,7 @@ class FileBrowser {
         document.getElementById('copiesList').innerHTML = copies.map(c => {
             const percent = c.size > 0 ? Math.floor(c.downloaded / c.size * 1000) / 10 : 0;
             const badge = {
-                downloading: '<span class="badge badge-info badge-sm">Downloading to device</span>',
+                downloading: '<span class="badge badge-sm badge-soft badge-info">Downloading to device</span>',
                 waiting: '<span class="badge badge-ghost badge-sm">Waiting for device</span>',
                 paused: '<span class="badge badge-warning badge-sm">Paused</span>',
                 completed: '<span class="badge badge-success badge-sm">Completed</span>',
