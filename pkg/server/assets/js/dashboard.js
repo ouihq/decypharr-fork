@@ -295,9 +295,12 @@ class TorrentDashboard {
                         </label>
                     </td>
                     <td>
-                        <div class="flex flex-col">
-                            <span class="font-medium">${this.escapeHtml(torrent.name)}</span>
-                            <span class="text-xs text-base-content/60 font-mono">${torrent.info_hash.substring(0, 8)}...</span>
+                        <div class="flex min-w-48 max-w-md flex-col">
+                            <span class="font-medium break-all">${this.escapeHtml(torrent.name)}</span>
+                            <span class="flex items-center gap-2 text-xs text-base-content/60">
+                                <span class="font-mono">${torrent.info_hash.substring(0, 8)}</span>
+                                ${torrent.category ? `<span class="badge badge-sm badge-soft">${this.escapeHtml(torrent.category)}</span>` : ''}
+                            </span>
                             ${torrent.content_path ? `<span class="text-xs text-base-content/60 font-mono break-all" title="${this.escapeAttr(torrent.content_path)}"><i class="bi bi-folder2 mr-1" aria-hidden="true"></i>${this.escapeHtml(torrent.content_path)}</span>` : ''}
                             ${torrent.state === 'error' && torrent.last_error ? `<span class="text-xs text-error break-all"><i class="bi bi-exclamation-triangle mr-1" aria-hidden="true"></i>${this.escapeHtml(torrent.last_error)}</span>` : ''}
                         </div>
@@ -310,25 +313,13 @@ class TorrentDashboard {
                         ${this.renderTransferDetail(torrent)}
                     </td>
                     <td>
-                        <span class="text-sm">${this.formatSpeed(torrent.speed ?? torrent.dlspeed)}</span>
-                    </td>
-                    <td>
-                        ${torrent.category ? `<span class="badge badge-sm badge-soft">${this.escapeHtml(torrent.category)}</span>` : '-'}
-                    </td>
-                    <td>
                         ${this.renderProtocolBadge(torrent.protocol)}
-                    </td>
-                    <td>
-                        ${torrent.active_provider ? `<span class="badge badge-sm badge-soft badge-primary">${this.escapeHtml(torrent.active_provider)}</span>` : '-'}
-                    </td>
-                    <td>
-                        <span class="text-sm">${this.isOnDebrid(torrent) ? (torrent.seeders || 0) : '-'}</span>
                     </td>
                     <td class="whitespace-nowrap">
                         ${this.renderStateBadge(torrent)}
                     </td>
                     <td class="whitespace-nowrap">
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center justify-end gap-1">
                         ${this.state.deviceQueue?.has(torrent.info_hash) ? window.decypharrUtils.deviceQueueButtons(this.state.deviceQueue.get(torrent.info_hash), 'window.dashboard.deviceAction') : ''}
                         <button class="btn btn-ghost btn-sm btn-square text-error"
                                 title="Delete Torrent"
@@ -349,10 +340,13 @@ class TorrentDashboard {
 
     // Bytes and time left, so a big download visibly moves even below 0.1%.
     renderTransferDetail(torrent) {
-        if (!torrent.is_downloading || !torrent.size_downloaded) return '';
+        const speed = torrent.speed ?? torrent.dlspeed;
+        if (!torrent.is_downloading || !torrent.size_downloaded) {
+            return speed > 0 ? `<div class="text-xs opacity-70 mt-1 whitespace-nowrap">${this.formatSpeed(speed)}</div>` : '';
+        }
         const left = Math.max(torrent.size - torrent.size_downloaded, 0);
-        const eta = torrent.speed > 0 ? ` · ${window.decypharrUtils.formatDuration(Math.round(left / torrent.speed))} left` : '';
-        return `<div class="text-xs opacity-70 mt-1 whitespace-nowrap">${this.formatSize(torrent.size_downloaded)} / ${this.formatSize(torrent.size)}${eta}</div>`;
+        const rate = speed > 0 ? ` · ${this.formatSpeed(speed)} · ${window.decypharrUtils.formatDuration(Math.round(left / speed))} left` : '';
+        return `<div class="text-xs opacity-70 mt-1 whitespace-nowrap">${this.formatSize(torrent.size_downloaded)} / ${this.formatSize(torrent.size)}${rate}</div>`;
     }
 
     renderProgressBar(progress) {
