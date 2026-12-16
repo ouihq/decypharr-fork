@@ -876,7 +876,7 @@ class FileBrowser {
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="font-medium break-all">${this.escapeHtml(c.name)}</span>
                         <span class="flex items-center gap-1">
-                            ${['downloading', 'waiting', 'paused'].includes(c.status) ? window.decypharrUtils.deviceQueueButtons({key: `copy:${c.id}`, status: c.status}, 'window.fileBrowser.copyAction') : ''}
+                            ${['downloading', 'waiting', 'paused'].includes(c.status) ? window.decypharrUtils.deviceQueueButtons({key: `copy:${c.id}`, status: c.status, position: c.position}, 'window.fileBrowser.copyAction', c.in_line) : ''}
                             ${badge}
                         </span>
                     </div>

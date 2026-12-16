@@ -18,7 +18,7 @@ type DeviceQueueItem struct {
 	Key      string `json:"key"`
 	Name     string `json:"name"`
 	Status   string `json:"status"`   // running, waiting, paused
-	Position int    `json:"position"` // 1-based place in the queue
+	Position int    `json:"position"` // 1-based place among items not running, 0 while running
 }
 
 type deviceItem struct {
@@ -130,26 +130,20 @@ func (q *deviceQueue) list() []DeviceQueueItem {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	out := make([]DeviceQueueItem, 0, len(q.items))
-	for i, it := range q.items {
-		status := "waiting"
-		switch {
-		case it.paused:
-			status = "paused"
-		case it.cancel != nil:
-			status = "running"
+	waiting := 0
+	for _, it := range q.items {
+		status, pos := "running", 0
+		if it.cancel == nil {
+			status = "waiting"
+			waiting++
+			pos = waiting
 		}
-		out = append(out, DeviceQueueItem{Key: it.key, Name: it.name, Status: status, Position: i + 1})
+		if it.paused {
+			status = "paused" // also while a paused download is still stopping
+		}
+		out = append(out, DeviceQueueItem{Key: it.key, Name: it.name, Status: status, Position: pos})
 	}
 	return out
-}
-
-func (q *deviceQueue) status(key string) string {
-	for _, it := range q.list() {
-		if it.Key == key {
-			return it.Status
-		}
-	}
-	return ""
 }
 
 // apply runs a user action on an item: pause, resume, up, down or top.
@@ -169,13 +163,21 @@ func (q *deviceQueue) apply(key, action string) bool {
 		}
 	case "resume":
 		it.paused = false
+	// Moves only change the order among items that are not running, so every
+	// click visibly changes the "next up" position.
 	case "up":
-		if i > 0 {
-			q.items[i-1], q.items[i] = q.items[i], q.items[i-1]
+		for j := i - 1; j >= 0; j-- {
+			if q.items[j].cancel == nil {
+				q.items[j], q.items[i] = q.items[i], q.items[j]
+				break
+			}
 		}
 	case "down":
-		if i < len(q.items)-1 {
-			q.items[i+1], q.items[i] = q.items[i], q.items[i+1]
+		for j := i + 1; j < len(q.items); j++ {
+			if q.items[j].cancel == nil {
+				q.items[j], q.items[i] = q.items[i], q.items[j]
+				break
+			}
 		}
 	case "top":
 		q.items = append([]*deviceItem{it}, slices.Delete(q.items, i, i+1)...)

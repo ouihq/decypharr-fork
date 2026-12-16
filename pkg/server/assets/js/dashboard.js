@@ -47,7 +47,8 @@ class TorrentDashboard {
         // Refresh button
         this.refs.refreshBtn.addEventListener('click', () => this.loadTorrents());
         document.getElementById('speedLimitForm')?.addEventListener('submit', (e) => this.setSpeedLimit(e));
-        this.showSpeedLimit(document.getElementById('speedLimitForm')?.dataset.limit);
+        document.getElementById('speedLimitToggle')?.addEventListener('change', (e) => this.toggleSpeedLimit(e.target.checked));
+        this.showSpeedLimit(document.getElementById('speedLimitBox')?.dataset.limit);
 
         // Batch delete
         this.refs.batchDeleteBtn.addEventListener('click', () => this.deleteSelectedTorrents());
@@ -230,6 +231,7 @@ class TorrentDashboard {
 
             const deviceQueue = deviceResponse?.ok ? await deviceResponse.json() : [];
             this.state.deviceQueue = new Map((deviceQueue || []).map(item => [item.key, item]));
+            this.state.deviceInLine = (deviceQueue || []).filter(item => item.position > 0).length;
             const data = await response.json();
             this.state.torrents = data.torrents || [];
             this.state.total = data.total || 0;
@@ -320,7 +322,7 @@ class TorrentDashboard {
                     </td>
                     <td class="whitespace-nowrap">
                         <div class="flex items-center justify-end gap-1">
-                        ${this.state.deviceQueue?.has(torrent.info_hash) ? window.decypharrUtils.deviceQueueButtons(this.state.deviceQueue.get(torrent.info_hash), 'window.dashboard.deviceAction') : ''}
+                        ${this.state.deviceQueue?.has(torrent.info_hash) ? window.decypharrUtils.deviceQueueButtons(this.state.deviceQueue.get(torrent.info_hash), 'window.dashboard.deviceAction', this.state.deviceInLine) : ''}
                         <button class="btn btn-ghost btn-sm btn-square text-error"
                                 title="Delete Torrent"
                                 onclick="window.dashboard.deleteTorrent('${torrent.info_hash}', '${this.escapeAttr(torrent.category || '')}', false);">
@@ -367,40 +369,59 @@ class TorrentDashboard {
         return torrent.state === 'downloading' && !torrent.is_downloading && torrent.status !== 'downloaded';
     }
 
+    // Off removes the cap right away. On only opens the field; the cap starts with Apply.
+    toggleSpeedLimit(on) {
+        if (on) {
+            document.getElementById('speedLimitForm').classList.remove('hidden');
+            document.getElementById('speedLimitStatus').textContent = 'Limit';
+            document.getElementById('speedLimitInput').focus();
+            return;
+        }
+        this.saveSpeedLimit('');
+    }
+
     async setSpeedLimit(event) {
         event.preventDefault();
-        const input = document.getElementById('speedLimitInput');
-        const value = input.value.trim().replace(',', '.');
-        if (value !== '' && !(Number(value) > 0)) {
+        const value = document.getElementById('speedLimitInput').value.trim().replace(',', '.');
+        if (!(Number(value) > 0)) {
             window.decypharrUtils.createToast('Enter a number like 20 or 2,5', 'error');
             return;
         }
-        const limit = value === '' ? '' : value + document.getElementById('speedLimitUnit').value;
+        await this.saveSpeedLimit(value + document.getElementById('speedLimitUnit').value);
+    }
+
+    async saveSpeedLimit(limit) {
         const response = await window.decypharrUtils.fetcher('/api/download-speed-limit', {
             method: 'POST',
             body: JSON.stringify({limit})
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) {
-            window.decypharrUtils.createToast(result.error || result.message || 'Could not set the speed limit', 'error');
+            window.decypharrUtils.createToast(result.error || result.message || 'Could not change the speed limit', 'error');
+            this.showSpeedLimit(document.getElementById('speedLimitBox').dataset.limit);
             return;
         }
+        document.getElementById('speedLimitBox').dataset.limit = result.limit || '';
         this.showSpeedLimit(result.limit);
-        window.decypharrUtils.createToast(result.limit ? `Speed limit set to ${input.value} ${document.getElementById('speedLimitUnit').value}/s` : 'Speed limit removed', 'success');
+        window.decypharrUtils.createToast(result.limit ? `Limited to ${this.speedLimitText()}` : 'Downloading at full speed', 'success');
     }
 
-    // Splits a saved limit like "2.5MB" into the number field and unit dropdown.
+    speedLimitText() {
+        return `${document.getElementById('speedLimitInput').value} ${document.getElementById('speedLimitUnit').value}/s`;
+    }
+
+    // Shows a saved limit like "2.5MB" in the toggle, number field and unit dropdown.
     showSpeedLimit(limit) {
-        const match = /^\s*([\d.,]+)\s*([KMG])?B?\s*$/i.exec(limit || '');
         const input = document.getElementById('speedLimitInput');
         if (!input) return;
-        input.value = match ? match[1].replace('.', ',') : (limit || '');
-        document.getElementById('speedLimitUnit').value = match && match[2] ? match[2].toUpperCase() + 'B' : 'MB';
-        const status = document.getElementById("speedLimitStatus");
-        if (status) {
-            status.textContent = limit ? `Capped at ${input.value} ${document.getElementById("speedLimitUnit").value}/s` : "No speed cap";
-            status.classList.toggle("badge-warning", !!limit);
+        const match = /^\s*([\d.,]+)\s*([KMG])?B?\s*$/i.exec(limit || '');
+        if (match) {
+            input.value = match[1].replace('.', ',');
+            document.getElementById('speedLimitUnit').value = match[2] ? match[2].toUpperCase() + 'B' : 'MB';
         }
+        document.getElementById('speedLimitToggle').checked = !!limit;
+        document.getElementById('speedLimitForm').classList.toggle('hidden', !limit);
+        document.getElementById('speedLimitStatus').textContent = limit ? `Limited to ${this.speedLimitText()}` : 'Full speed';
     }
 
     async deviceAction(key, action) {
@@ -415,7 +436,7 @@ class TorrentDashboard {
             return '<span class="badge badge-sm badge-soft badge-warning">Paused</span>';
         }
         if (queued?.status === 'waiting') {
-            return `<span class="badge badge-sm badge-soft badge-ghost">Waiting for device (#${queued.position})</span>`;
+            return `<span class="badge badge-sm badge-soft badge-ghost">${queued.position === 1 ? 'Next up' : `Waiting · #${queued.position} in line`}</span>`;
         }
         if (state === 'downloading') {
             if (torrent.is_downloading) {

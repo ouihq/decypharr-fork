@@ -29,21 +29,24 @@
                         <i class="bi bi-arrow-clockwise"></i>
                         <span class="hidden sm:inline">Refresh</span>
                     </button>
-                    <form class="join" id="speedLimitForm" data-limit="{{ .DownloadSpeedLimit }}"
-                          title="Total speed for downloads to this device. Empty means no limit.">
-                        <label class="input input-sm join-item w-40">
-                            <i class="bi bi-speedometer opacity-60" aria-hidden="true"></i>
-                            <input type="text" inputmode="decimal" class="grow" id="speedLimitInput"
-                                   placeholder="No limit" aria-label="Download speed limit">
+                    <div class="flex items-center gap-2" id="speedLimitBox" data-limit="{{ .DownloadSpeedLimit }}">
+                        <label class="flex cursor-pointer items-center gap-2 rounded-field border border-base-300 px-3 h-8 text-sm"
+                               title="Limit the total speed of downloads to this device">
+                            <input type="checkbox" class="toggle toggle-xs toggle-warning" id="speedLimitToggle">
+                            <i class="bi bi-speedometer" aria-hidden="true"></i>
+                            <span id="speedLimitStatus">Full speed</span>
                         </label>
-                        <select class="select select-sm join-item w-24" id="speedLimitUnit" aria-label="Speed limit unit">
-                            <option value="KB">KB/s</option>
-                            <option value="MB" selected>MB/s</option>
-                            <option value="GB">GB/s</option>
-                        </select>
-                        <button type="submit" class="btn btn-primary btn-sm join-item">Set</button>
-                    </form>
-                    <span class="badge badge-sm badge-soft" id="speedLimitStatus"></span>
+                        <form class="join hidden" id="speedLimitForm">
+                            <input type="text" inputmode="decimal" class="input input-sm join-item w-20" id="speedLimitInput"
+                                   placeholder="20" aria-label="Speed limit">
+                            <select class="select select-sm join-item w-24" id="speedLimitUnit" aria-label="Speed limit unit">
+                                <option value="KB">KB/s</option>
+                                <option value="MB" selected>MB/s</option>
+                                <option value="GB">GB/s</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm join-item">Apply</button>
+                        </form>
+                    </div>
                 </div>
 
                 <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:w-auto">

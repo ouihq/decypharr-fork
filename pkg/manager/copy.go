@@ -28,6 +28,8 @@ type CopyTransfer struct {
 	Status     string    `json:"status"` // downloading, completed, error
 	Error      string    `json:"error,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
+	Position   int       `json:"position,omitempty"` // place in line while not running
+	InLine     int       `json:"in_line,omitempty"`  // downloads not running, for the move buttons
 }
 
 type copyTransfers struct {
@@ -69,15 +71,24 @@ func (c *copyTransfers) snapshot() []CopyTransfer {
 // Unfinished ones report their queue state: downloading, waiting or paused.
 func (m *Manager) CopyTransfers() []CopyTransfer {
 	list := m.copies.snapshot()
+	queue := m.downloader.queue.list()
+	byKey := make(map[string]DeviceQueueItem, len(queue))
+	inLine := 0
+	for _, it := range queue {
+		byKey[it.Key] = it
+		if it.Position > 0 {
+			inLine++
+		}
+	}
 	for i := range list {
 		if list[i].Status != "downloading" {
 			continue
 		}
-		switch m.downloader.queue.status(copyQueueKey(list[i].ID)) {
-		case "waiting":
-			list[i].Status = "waiting"
-		case "paused":
-			list[i].Status = "paused"
+		if it, ok := byKey[copyQueueKey(list[i].ID)]; ok {
+			if it.Status != "running" {
+				list[i].Status = it.Status
+			}
+			list[i].Position, list[i].InLine = it.Position, inLine
 		}
 	}
 	return list

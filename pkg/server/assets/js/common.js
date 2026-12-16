@@ -600,15 +600,23 @@ class DecypharrUtils {
     }
 
     // Buttons for an item in the device queue; onAction is a JS expression taking (key, action).
-    deviceQueueButtons(item, onAction) {
-        const btn = (action, icon, title) =>
-            `<button class="btn btn-ghost btn-sm btn-square join-item" title="${title}" aria-label="${title}" onclick="${onAction}('${item.key}', '${action}')"><i class="bi ${icon} text-base" aria-hidden="true"></i></button>`;
-        return '<div class="join rounded-field bg-base-200">' + [
-            item.status === 'paused' ? btn('resume', 'bi-play-fill', 'Resume') : btn('pause', 'bi-pause-fill', 'Pause'),
-            btn('top', 'bi-chevron-double-up', 'Move to top'),
-            btn('up', 'bi-chevron-up', 'Move up'),
-            btn('down', 'bi-chevron-down', 'Move down')
-        ].join('') + '</div>';
+    // Running items only pause. Waiting and paused items show their place in line and can move,
+    // with arrows disabled where they would do nothing. last is the number of items not running.
+    deviceQueueButtons(item, onAction, last) {
+        const btn = (action, icon, title, disabled = false) =>
+            `<button class="btn btn-ghost btn-xs btn-square" title="${title}" aria-label="${title}" ${disabled ? 'disabled' : ''} onclick="${onAction}('${item.key}', '${action}')"><i class="bi ${icon}" aria-hidden="true"></i></button>`;
+        const toggle = item.status === 'paused'
+            ? btn('resume', 'bi-play-fill', 'Resume')
+            : btn('pause', 'bi-pause-fill', 'Pause');
+        if (!item.position) return toggle;
+        const first = item.position === 1;
+        return `<div class="flex items-center gap-0.5 rounded-field bg-base-200 px-1">
+            ${toggle}
+            <span class="px-1 text-xs tabular-nums opacity-70" title="Place in line">#${item.position}</span>
+            ${btn('top', 'bi-chevron-double-up', 'Move to the front', first)}
+            ${btn('up', 'bi-chevron-up', 'Move up', first)}
+            ${btn('down', 'bi-chevron-down', 'Move down', item.position >= last)}
+        </div>`;
     }
 
     // Utility methods
